@@ -62,7 +62,9 @@ points as masked. Training uses points 4–8 of the 8-point scheme (`KP_NAMES = 
 Each sample is cropped to its annotated box, resized so the long side is 224, then zero-padded on
 the bottom and right. Ground-truth heatmaps are 28×28 gaussians (σ=5) plus a background channel
 computed as `1 - max(keypoint channels)`. Training augmentation is random horizontal and vertical
-flips. The train/test split is 80/20, stratified per class *and* per view type.
+flips, plus two changes that each apply to half the images: simulated low resolution (shrunk to
+64–200 px, sometimes JPEG-compressed, then enlarged back) and shifts in contrast, brightness and
+lighting colour. The train/test split is 80/20, stratified per class *and* per view type.
 
 ## Training
 

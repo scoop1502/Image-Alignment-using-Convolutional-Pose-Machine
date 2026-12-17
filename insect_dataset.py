@@ -112,6 +112,14 @@ class InsectKPDataset(torch.utils.data.Dataset):
         image = np.asarray(image)
         image = cv2.resize(image, None, fx=scale, fy=scale)
 
+        # Applied before padding, so the black border stays black.  Neither moves a pixel, so
+        # the landmarks need no adjustment.
+        if self.split == "train":
+            if random.random() < 0.5:
+                image = self.degrade(image)
+            if random.random() < 0.5:
+                image = self.shift_colour(image)
+
         lmks *= scale
         lmks /= self.target_size
 
@@ -158,6 +166,32 @@ class InsectKPDataset(torch.utils.data.Dataset):
         centermap = centermap.transpose(2, 0, 1)
 
         return image, heatmaps, centermap
+
+    def degrade(self, image):
+        """
+        Imitate a crop from a low-resolution photo: shrink it, which discards the fine detail,
+        then enlarge it back to the size it came in at.
+        """
+        h, w = image.shape[:2]
+        factor = min(1.0, random.uniform(64, 200) / max(h, w))
+        small = cv2.resize(image, (max(1, round(w * factor)), max(1, round(h * factor))),
+                           interpolation=cv2.INTER_AREA)
+        if random.random() < 0.5:
+            # OpenCV's JPEG codec expects BGR; the dataset works in RGB.
+            quality = [cv2.IMWRITE_JPEG_QUALITY, random.randint(40, 90)]
+            _, buf = cv2.imencode(".jpg", cv2.cvtColor(small, cv2.COLOR_RGB2BGR), quality)
+            small = cv2.cvtColor(cv2.imdecode(buf, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        return cv2.resize(small, (w, h),
+                          interpolation=random.choice([cv2.INTER_LINEAR, cv2.INTER_CUBIC]))
+
+    def shift_colour(self, image):
+        """Vary contrast, brightness and lighting colour, mostly towards warm (orange) light."""
+        warmth = random.uniform(-0.1, 0.3)
+        tint = np.array([1 + warmth, 1, 1 - warmth], dtype=np.float32)
+        image = image.astype(np.float32)
+        mean = image.mean()
+        image = (image - mean) * random.uniform(0.7, 1.2) + mean * random.uniform(0.8, 1.2)
+        return np.clip(image * tint, 0, 255).astype(np.uint8)
 
     def gaussian(self, x, y, H, W, sigma=5):
         """
