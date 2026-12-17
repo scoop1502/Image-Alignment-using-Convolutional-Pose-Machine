@@ -23,6 +23,8 @@ The name "alignment" refers to this geometric alignment of specimens, not to AI 
 | [torch_run.sh](torch_run.sh) | `torchrun` launcher with the hyperparameters used for the released checkpoint |
 | [inference.py](inference.py) | Minimal inference on images that are *already* tight crops |
 | [infer_unlabeled.py](infer_unlabeled.py) | Full inference pipeline for unannotated images: finds the specimen, predicts keypoints, exports aligned crops |
+| [annotate.py](annotate.py), [annotator.html](annotator.html) | Local browser tool for annotating new images and merging them into `kp_data.pkl` |
+| [preannotate.py](preannotate.py) | Optional first-draft boxes and keypoints from a Claude vision model, used by `annotate.py` |
 | [utils.py](utils.py) | Distributed setup, metric logging, LR/WD schedulers |
 | [docs/](docs/) | `cpm_math_guide` (the model's math) and `inference_guide` (the inference pipeline), each as HTML and PDF |
 
@@ -65,6 +67,48 @@ computed as `1 - max(keypoint channels)`. Training augmentation is random horizo
 flips, plus two changes that each apply to half the images: simulated low resolution (shrunk to
 64–200 px, sometimes JPEG-compressed, then enlarged back) and shifts in contrast, brightness and
 lighting colour. The train/test split is 80/20, stratified per class *and* per view type.
+
+## Annotating new images
+
+```bash
+python annotate.py                             # images from data/images/inference
+python annotate.py --images path/to/new/images
+```
+
+This opens a tool at `http://127.0.0.1:8000`, reachable only from your own machine. It needs only
+Pillow. For each image, drag a box around the animal, click the keypoints in order, and press Enter.
+Work is autosaved to `data/annotations.json`.
+
+- **Class** is filled in from the top-level folder (`Acari/...`), or from the filename prefix if that
+  class is already in the dataset. Otherwise you type it.
+- **Add to training set** copies finished images to `data/images/default/<Class>_<n>` and merges them
+  into `data/kp_data.pkl`, backing up the old file first. Editing an image and adding it again updates
+  its entry; skipping it puts the entry on `skip_list`.
+- **Download boxes.json** gives the hand-drawn boxes for `infer_unlabeled.py --box-mode file`.
+
+Keypoint descriptions are set in `KEYPOINTS` at the top of `annotate.py`. Those for 1–3 are inferred,
+so check them against your protocol.
+
+### Pre-annotating with a vision model
+
+**Pre-annotate** drafts a box, view and keypoints for every untouched image; **Suggest** (`G`) does one
+image, using your box if you have drawn one. Drafts are marked *Review* and can't be added to the
+training set until you accept them with Enter. The class is never suggested.
+
+```bash
+pip install anthropic      # Python 3.10+, so not a Python 3.8 training environment
+ant auth login             # or set ANTHROPIC_API_KEY
+python annotate.py         # --vlm-model to use a different Claude model
+```
+
+Images are sent to Anthropic's API and billed to your account, at two requests per image. Filenames,
+class names and EXIF data are not sent. If `kp_data.pkl` has annotated images of the same view, two
+of them are sent as worked examples, which matters most for keypoints 1-3.
+
+### Effect on the train/test split
+
+New entries go at the end of `kp_data.pkl`, and the train/test split takes the last 20% of each
+class and view as the test set. A small batch of new images can therefore land entirely in the test set.
 
 ## Training
 

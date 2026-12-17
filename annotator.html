@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keypoint annotator</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #17191a; --panel: #202324; --raised: #2c3031; --line: #3a3f41;
+    --text: #e9ecec; --muted: #a3abad; --accent: #5cc8d7; --warn: #f0b44c; --ok: #76c98a; --bad: #f58a7c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template: auto minmax(0, 1fr) / 250px minmax(0, 1fr) 290px;
+         background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button, .button { background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 5px 11px;
+           cursor: pointer; color: var(--text); text-decoration: none; white-space: nowrap; }
+  button:hover:not(:disabled), .button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0c2226; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  kbd { font: 12px Consolas, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  #save { color: var(--muted); margin-right: auto; }
+  #save.bad { color: var(--bad); font-weight: 600; }
+
+  #left, #right { background: var(--panel); min-height: 0; }
+  #left { border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  #left .top { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+  #filter { background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 5px; width: 100%; }
+  #list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
+  #list button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: 0;
+                 background: none; padding: 5px 12px; }
+  #list button:hover { background: var(--raised); }
+  #list button[aria-current=true] { background: var(--raised); box-shadow: inset 3px 0 var(--accent); }
+  #list .name { overflow: hidden; text-overflow: ellipsis; flex: 1; direction: rtl; }
+  #list .st { font-size: 12px; color: var(--muted); }
+  #list .st.done { color: var(--ok); } #list .st.part { color: var(--warn); } #list .st.review { color: var(--accent); }
+
+  #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #prompt { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: 92%; pointer-events: none;
+            background: #101213e6; border: 1px solid var(--line); border-radius: 6px; padding: 6px 13px; text-align: center; }
+  #prompt:empty { display: none; }
+  #zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 5px; }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; padding: 20px; }
+  #empty p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+  #empty button { justify-self: center; }
+  [hidden] { display: none !important; }
+  body.drop #stage::after { content: "Drop images to add them"; position: absolute; inset: 10px; display: grid; place-content: center;
+            border: 2px dashed var(--accent); background: #101213d9; font-size: 18px; }
+
+  #right { border-left: 1px solid var(--line); padding: 12px; overflow-y: auto; }
+  #right section { margin-bottom: 16px; }
+  #right h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--muted); }
+  #cls { width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
+  #cls.need { border-color: var(--warn); }
+  .hint { margin: 4px 0 0; font-size: 12.5px; color: var(--warn); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; }
+  .seg button:first-child { border-radius: 5px 0 0 5px; } .seg button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
+  .seg button[aria-pressed=true], #boxBtn[aria-pressed=true] { background: #234249; border-color: var(--accent); }
+  #boxBtn { width: 100%; text-align: left; display: flex; justify-content: space-between; }
+  #kps { display: grid; gap: 1px; }
+  #kps button { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border-color: transparent; padding: 4px 6px; white-space: normal; }
+  #kps button[aria-pressed=true] { background: #234249; border-color: var(--accent); }
+  #kps .id { flex: none; width: 21px; height: 21px; border-radius: 50%; display: grid; place-content: center; font-size: 12px; font-weight: 700; color: #111; }
+  #kps .label { flex: 1; }
+  #kps .tick { color: var(--ok); }
+  #guide { display: block; margin: 0 auto; width: 150px; }
+  .row { display: flex; gap: 6px; } .row button { flex: 1; }
+  #keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; margin: 8px 0 0; }
+  #keys dt, #keys dd { margin: 0; }
+  summary { cursor: pointer; color: var(--muted); }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; max-width: 480px; padding: 18px 20px; }
+  dialog::backdrop { background: #000a; }
+  dialog h2 { margin: 0 0 8px; font-size: 16px; } dialog p { margin: 0 0 10px; overflow-wrap: anywhere; }
+  dialog .row { justify-content: flex-end; } dialog .row button { flex: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Keypoint annotator</h1>
+  <span id="save" role="status"></span>
+  <a class="button" href="/api/boxes.json" title="Boxes for infer_unlabeled.py --box-mode file">Download boxes.json</a>
+  <button id="preBtn">Pre-annotate</button>
+  <button id="addBtn">Add images</button>
+  <input id="file" type="file" accept="image/*,.tif,.tiff" multiple hidden>
+  <button id="exportBtn" class="primary">Add to training set</button>
+</header>
+
+<nav id="left" aria-label="Images">
+  <div class="top">
+    <div id="progress"></div>
+    <select id="filter" aria-label="Filter images">
+      <option value="all">All images</option><option value="todo">Unfinished</option><option value="review">To review</option>
+      <option value="done">Finished</option><option value="skip">Skipped</option>
+    </select>
+  </div>
+  <ul id="list"></ul>
+</nav>
+
+<main id="stage">
+  <canvas id="cv" aria-label="Image being annotated"></canvas>
+  <div id="prompt" role="status"></div>
+  <div id="zoom">
+    <button id="zBox" title="Zoom to box (Z)">Zoom to box</button>
+    <button id="zFit" title="Show the whole image (0)">Whole image</button>
+  </div>
+  <div id="empty" hidden><strong></strong><p></p><button>Add images</button></div>
+</main>
+
+<aside id="right">
+  <section>
+    <h2><label for="cls">Class</label></h2>
+    <input id="cls" list="classes" autocomplete="off" spellcheck="false" placeholder="e.g. Entomobryomorpha">
+    <datalist id="classes"></datalist>
+    <p class="hint" id="clsHint" hidden></p>
+  </section>
+  <section>
+    <h2>View</h2>
+    <div class="seg">
+      <button data-view="frontal">Frontal, 8 pts <kbd>F</kbd></button>
+      <button data-view="profile">Profile, 6 pts <kbd>P</kbd></button>
+    </div>
+  </section>
+  <section>
+    <h2>Box</h2>
+    <button id="boxBtn"><span></span><kbd>B</kbd></button>
+  </section>
+  <section>
+    <h2>Keypoints</h2>
+    <div id="kps"></div>
+    <button id="sugBtn" style="width:100%;margin-top:8px"></button>
+  </section>
+  <section><svg id="guide" viewBox="0 0 120 150" role="img" aria-label="Where each keypoint goes"></svg></section>
+  <section>
+    <div class="row"><button id="undoBtn">Undo</button><button id="skipBtn">Skip image</button></div>
+    <div class="row" style="margin-top:6px"><button id="prevBtn">Previous</button><button id="nextBtn">Next unfinished</button></div>
+  </section>
+  <details>
+    <summary>Keyboard and mouse</summary>
+    <dl id="keys">
+      <dt><kbd>1</kbd>–<kbd>8</kbd></dt><dd>Choose a keypoint</dd>
+      <dt>Drag a point</dt><dd>Move it</dd>
+      <dt>Arrow keys</dt><dd>Nudge 1 px (Shift: 10)</dd>
+      <dt><kbd>Del</kbd></dt><dd>Remove the chosen point</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
+      <dt>Wheel</dt><dd>Zoom</dd>
+      <dt><kbd>Space</kbd> or right-drag</dt><dd>Pan</dd>
+      <dt><kbd>Z</kbd> / <kbd>0</kbd></dt><dd>Zoom to box / whole image</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Accept suggestions, or next unfinished image</dd>
+      <dt><kbd>G</kbd></dt><dd>Suggest points for this image</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous / next image</dd>
+      <dt><kbd>S</kbd></dt><dd>Skip image</dd>
+    </dl>
+  </details>
+</aside>
+
+<dialog id="dlg"><h2></h2><div id="dlgBody"></div><div class="row"><button id="dlgCancel">Cancel</button><button id="dlgOk" class="primary"></button></div></dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLORS = {1:"#ff8f80",2:"#ffc04d",3:"#f3ee6a",4:"#93e06d",5:"#5ce0c6",6:"#6fc3ff",7:"#b9a5ff",8:"#ff9ae0"};
+const GUIDE = {1:[60,10],2:[44,24],3:[76,24],4:[60,42],5:[28,82],6:[60,82],7:[92,82],8:[60,138]};
+const cv = $("cv"), ctx = cv.getContext("2d");
+
+let S = {images: [], keypoints: {}, views: {}, classes: []};
+let cur = -1, ann = null, img = null, tool = "box", active = null;
+let view = {s: 1, x: 0, y: 0}, history = [], drag = null, hover = null, space = false;
+let lastView = "frontal", loadId = 0;
+
+// ---- annotation state ----
+const clone = a => JSON.parse(JSON.stringify(a));
+const ids = a => S.views[a.view];
+const placed = a => ids(a).filter(k => a.points[k]).length;
+function status(a) {
+  if (!a) return "new";
+  if (a.skipped) return "skip";
+  if (a.suggested) return "review";
+  if (a.cls && a.box && placed(a) === ids(a).length) return "done";
+  return a.box || placed(a) ? "part" : "new";
+}
+const pending = a => a && (status(a) === "done" ? (!a.exported || a.dirty) : status(a) === "skip" && a.exported && a.dirty);
+const blank = im => ({view: im.view_guess || lastView, cls: im.guess, box: null, points: {}, skipped: false, suggested: false});
+// While reviewing, nothing is selected, so a stray click can't move a point.
+const startPoint = () => firstMissing() ?? (ann.suggested ? null : ids(ann)[0]);
+const firstMissing = () => ids(ann).find(k => !ann.points[k]) ?? null;
+
+function edit(change) {           // every user edit goes through here: undo, save, redraw
+  if (!ann) return;
+  history.push(clone(ann));
+  change();
+  commit();
+}
+function commit() {
+  S.images[cur].ann = ann;
+  queueSave(S.images[cur]); refresh();
+}
+function undo() {
+  if (!history.length) return;
+  const before = history.pop();
+  ann = {...before, exported: ann.exported, dirty: ann.dirty};
+  if (!ids(ann).includes(active) || !ann.points[active]) active = firstMissing() ?? active;
+  tool = ann.box ? "point" : "box";
+  commit();
+}
+
+// ---- saving: one request at a time, newest edit per image wins ----
+const dirty = new Map();
+let saving = null, timer = 0, saveError = "";
+function queueSave(im) {
+  dirty.set(im.name, im);
+  clearTimeout(timer); timer = setTimeout(flush, 250);
+  showSave();
+}
+function flush() {
+  clearTimeout(timer);
+  if (!saving && !dirty.size) return Promise.resolve(true);
+  return saving ??= (async () => {
+    try {
+      while (dirty.size) {
+        const [name, im] = dirty.entries().next().value;
+        dirty.delete(name);
+        try {
+          const r = await api("annotation", {name, body: JSON.stringify(im.ann), keepalive: true});
+          im.ann.exported = r.exported; im.ann.dirty = r.dirty;
+          saveError = "";
+        } catch (e) {
+          if (!dirty.has(name)) dirty.set(name, im);
+          saveError = e.message;
+          timer = setTimeout(flush, 3000);
+          return false;
+        }
+      }
+      return true;
+    } finally { saving = null; showSave(); renderProgress(); }
+  })();
+}
+function showSave() {
+  $("save").className = saveError ? "bad" : "";
+  $("save").textContent = saveError ? `Not saved: ${saveError}. Retrying.` : dirty.size || saving ? "Saving" : ann ? "All changes saved" : "";
+}
+async function api(path, {name, ...opt} = {}) {
+  let r;
+  try { r = await fetch(`/api/${path}${name ? "?name=" + encodeURIComponent(name) : ""}`, {method: "POST", ...opt}); }
+  catch { throw Object.assign(new Error("the annotate.py server is not responding"), {fatal: true}); }
+  const data = await r.json();
+  if (!r.ok) throw Object.assign(new Error(data.error), {fatal: data.fatal});
+  return data;
+}
+
+// ---- view transform ----
+function size() { return [cv.clientWidth, cv.clientHeight]; }
+function frame([x1, y1, x2, y2], pad) {
+  const [W, H] = size();
+  view.s = Math.min(W / (x2 - x1), H / (y2 - y1)) * pad;
+  view.x = W / 2 - (x1 + x2) / 2 * view.s;
+  view.y = H / 2 - (y1 + y2) / 2 * view.s;
+  draw();
+}
+const fit = () => img && frame([0, 0, img.naturalWidth, img.naturalHeight], .95);
+const zoomBox = () => img && (ann.box ? frame(ann.box, .78) : fit());
+const toImg = (px, py) => [(px - view.x) / view.s, (py - view.y) / view.s];
+const toScr = ([x, y]) => [x * view.s + view.x, y * view.s + view.y];
+const clamp = ([x, y]) => [Math.min(Math.max(x, 0), img.naturalWidth), Math.min(Math.max(y, 0), img.naturalHeight)].map(v => Math.round(v * 100) / 100);
+
+// ---- drawing ----
+function draw() {
+  const [W, H] = size(), d = devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!img || !ann) return;
+  ctx.imageSmoothingEnabled = view.s < 3;
+  ctx.drawImage(img, view.x, view.y, img.naturalWidth * view.s, img.naturalHeight * view.s);
+
+  const box = drag?.kind === "new" ? drag.box : ann.box;
+  if (box) {
+    const [x1, y1] = toScr(box), [x2, y2] = toScr(box.slice(2));
+    ctx.fillStyle = "#0007";
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(x1, y1, x2 - x1, y2 - y1); ctx.fill("evenodd");
+    ctx.lineWidth = 3; ctx.strokeStyle = "#000a"; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "#5cc8d7"; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (tool === "box") for (const x of [x1, x2]) for (const y of [y1, y2]) {
+      ctx.fillStyle = "#5cc8d7"; ctx.fillRect(x - 4, y - 4, 8, 8);
+    }
+  }
+  for (const k of ids(ann)) {
+    const p = ann.points[k]; if (!p) continue;
+    const [x, y] = toScr(p), on = k === active && tool === "point";
+    // Ring with an open centre, so the pixel being marked stays visible.
+    ctx.setLineDash(ann.suggested ? [4, 3] : []);
+    for (const [w, c] of [[5, "#000b"], [2.5, COLORS[k]]]) {
+      ctx.lineWidth = w; ctx.strokeStyle = c;
+      ctx.beginPath(); ctx.arc(x, y, on ? 9 : 6, 0, 7); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = COLORS[k]; ctx.fillRect(x - 1, y - 1, 2, 2);
+    ctx.font = "700 13px 'Segoe UI', sans-serif"; ctx.lineWidth = 3.5; ctx.strokeStyle = "#000c";
+    ctx.strokeText(k, x + 11, y - 7); ctx.fillText(k, x + 11, y - 7);
+  }
+  if (tool === "box" && hover && !drag) {
+    ctx.lineWidth = 1; ctx.strokeStyle = "#fff8";
+    ctx.beginPath(); ctx.moveTo(hover[0], 0); ctx.lineTo(hover[0], H); ctx.moveTo(0, hover[1]); ctx.lineTo(W, hover[1]); ctx.stroke();
+  }
+}
+
+// ---- panels ----
+const outside = () => ann.box ? ids(ann).filter(k => { const p = ann.points[k], b = ann.box;
+  return p && (p[0] < b[0] || p[1] < b[1] || p[0] > b[2] || p[1] > b[3]); }) : [];
+function refresh() {
+  renderProgress();
+  $("right").inert = !ann;
+  if (!ann) { $("prompt").textContent = ""; draw(); return; }
+  if (document.activeElement !== $("cls")) $("cls").value = ann.cls;
+  $("cls").classList.toggle("need", !ann.cls);
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === ann.view));
+  $("boxBtn").setAttribute("aria-pressed", tool === "box");
+  $("boxBtn").firstChild.textContent = ann.box ? `${Math.round(ann.box[2] - ann.box[0])} × ${Math.round(ann.box[3] - ann.box[1])} px` : "Draw box";
+  const hadFocus = $("kps").contains(document.activeElement);
+  $("kps").replaceChildren(...ids(ann).map(k => {
+    const b = document.createElement("button");
+    b.setAttribute("aria-pressed", tool === "point" && k === active);
+    b.innerHTML = `<span class="id" style="background:${COLORS[k]}">${k}</span><span class="label"></span><span class="tick">${ann.points[k] ? "✓" : ""}</span>`;
+    b.children[1].textContent = S.keypoints[k];
+    b.onclick = () => choose(k);
+    return b;
+  }));
+  if (hadFocus) $("kps").querySelector("[aria-pressed=true]")?.focus();
+  $("guide").innerHTML = `<g fill="none" stroke="#a3abad" stroke-width="1.5"><ellipse cx="60" cy="26" rx="18" ry="16"/><ellipse cx="60" cy="90" rx="33" ry="48"/></g>` +
+    ids(ann).map(k => { const [x, y] = GUIDE[k]; return `<circle cx="${x}" cy="${y}" r="${k === active && tool === "point" ? 8 : 6}" fill="${COLORS[k]}"/><text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#111">${k}</text>`; }).join("");
+  $("undoBtn").disabled = !history.length;
+  $("skipBtn").textContent = ann.skipped ? "Unskip image" : "Skip image";
+  $("zBox").disabled = !ann.box;
+  $("nextBtn").textContent = ann.suggested && !ann.skipped ? "Accept and next" : "Next unfinished";
+  const busy = asking.has(S.images[cur].name);
+  $("sugBtn").disabled = busy || ann.skipped;
+  $("sugBtn").innerHTML = busy ? "Waiting for Claude" : `Suggest ${ann.box ? "points" : "box and points"} <kbd>G</kbd>`;
+
+  const out = outside(), st = status(ann);
+  $("prompt").textContent =
+    ann.skipped ? "Skipped. This image won't be added to the training set." :
+    tool === "box" ? (ann.box ? "Drag an edge to adjust the box, or drag elsewhere to redraw it" : "Drag a box around the whole animal, legs and antennae included") :
+    out.length ? `Point ${out.join(", ")} is outside the box and will be cropped off. Press B to adjust the box.` :
+    ann.suggested ? (active && !ann.points[active] ? `Claude couldn't place point ${active} (${S.keypoints[active]}). Click it, and check the others.`
+                                                   : "Suggested by Claude. Drag any point that's off, then press Enter to accept.") :
+    active && !ann.points[active] ? `Click point ${active}: ${S.keypoints[active]}` :
+    st === "done" ? "Finished. Press Enter for the next image." :
+    !ann.cls ? "Enter the class to finish this image" : "";
+  cv.style.cursor = space ? "grab" : "crosshair";
+  draw();
+}
+function renderProgress() {
+  const st = S.images.map(i => status(i.ann)), done = st.filter(s => s === "done").length, skip = st.filter(s => s === "skip").length;
+  $("progress").textContent = `${done} of ${S.images.length - skip} finished` + (skip ? `, ${skip} skipped` : "");
+  const n = S.images.filter(i => pending(i.ann)).length;
+  $("exportBtn").textContent = n ? `Add to training set (${n})` : "Add to training set";
+  $("exportBtn").disabled = !n;
+  const todo = untouched().length;
+  $("preBtn").textContent = batch ? `Stop (${batch.done} of ${batch.total})` : todo ? `Pre-annotate (${todo})` : "Pre-annotate";
+  $("preBtn").disabled = !batch && !todo;
+  const f = $("filter").value, list = $("list");
+  if (list.children.length !== S.images.length) {
+    list.replaceChildren(...S.images.map((im, i) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.innerHTML = `<span class="name"><bdi></bdi></span><span class="st"></span>`;
+      b.querySelector("bdi").textContent = b.title = im.name;
+      b.onclick = () => open(i);
+      li.append(b); return li;
+    }));
+  }
+  S.images.forEach((im, i) => {
+    const li = list.children[i], b = li.firstChild, s = st[i], tag = b.lastChild;
+    tag.className = "st " + s;
+    tag.textContent = s === "done" ? (im.ann.exported && !im.ann.dirty ? "In training set" : "Finished") :
+      asking.has(im.name) ? "Asking" : s === "review" ? "Review" : s === "skip" ? "Skipped" : s === "part" ? `${placed(im.ann)}/${ids(im.ann).length}` : "";
+    b.setAttribute("aria-current", i === cur);
+    li.hidden = i !== cur && f !== "all" && (f === "todo" ? s === "done" || s === "skip" : s !== f);
+  });
+}
+
+// ---- actions ----
+function choose(k) { if (!ids(ann).includes(k)) return; active = k; tool = "point"; refresh(); }
+function setView(v) {
+  if (ann.view === v) return;
+  lastView = v;
+  // Points 3 and 7 are kept when switching to profile, just hidden and not exported.
+  edit(() => { ann.view = v; if (!ids(ann).includes(active) || ann.points[active]) active = firstMissing() ?? ids(ann)[0]; });
+}
+function open(i) {
+  if (i < 0 || i >= S.images.length) return;
+  if (document.activeElement === $("cls")) $("cls").blur();
+  flush();
+  const im = S.images[i], id = ++loadId;
+  cur = i; img = null; history = []; drag = null;
+  ann = im.ann ? clone(im.ann) : blank(im);
+  active = startPoint();
+  tool = ann.box ? "point" : "box";
+  $("clsHint").hidden = true;
+  refresh(); showSave();
+  $("list").children[i].scrollIntoView({block: "nearest"});
+  const el = new Image();
+  el.onload = () => { if (id !== loadId) return; img = el; ann.box ? zoomBox() : fit(); };
+  el.onerror = () => { if (id === loadId) $("prompt").textContent = "This image could not be read. Skip it, or check the file."; };
+  el.src = "/api/image?name=" + encodeURIComponent(im.name);
+}
+function advance() {
+  if (ann.suggested && !ann.skipped) {
+    if (!img) return;                       // never accept an image that hasn't been shown yet
+    edit(() => { ann.suggested = false; active = startPoint(); });
+    if (status(ann) !== "done") return;     // the prompt now says what is missing
+  }
+  nextUnfinished();
+}
+function nextUnfinished() {
+  const n = S.images.length;
+  for (let d = 1; d <= n; d++) {
+    const i = (cur + d) % n;
+    if (!["done", "skip"].includes(status(S.images[i].ann))) {
+      if (i === cur) { refresh(); return; }
+      return open(i);
+    }
+  }
+  $("prompt").textContent = "Every image is finished or skipped";
+}
+
+// ---- mouse ----
+const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function hitPoint([px, py]) {
+  let best = null, bd = 11;
+  for (const k of ids(ann)) if (ann.points[k]) {
+    const [x, y] = toScr(ann.points[k]), d = Math.hypot(px - x, py - y);
+    if (d < bd) { bd = d; best = k; }
+  }
+  return best;
+}
+function hitBox([px, py]) {       // [x index, y index] of the grabbed edges, or null
+  if (!ann.box) return null;
+  const [x1, y1] = toScr(ann.box), [x2, y2] = toScr(ann.box.slice(2)), t = 8;
+  if (px < x1 - t || px > x2 + t || py < y1 - t || py > y2 + t) return null;
+  const xi = Math.abs(px - x1) < t ? 0 : Math.abs(px - x2) < t ? 2 : null;
+  const yi = Math.abs(py - y1) < t ? 1 : Math.abs(py - y2) < t ? 3 : null;
+  return xi === null && yi === null ? null : [xi, yi];
+}
+cv.onpointerdown = e => {
+  if (!img || drag) return;
+  if (document.activeElement !== document.body) document.activeElement.blur();
+  const p = pos(e), q = clamp(toImg(...p));
+  if (e.button === 1 || e.button === 2 || space) drag = {kind: "pan", p, x: view.x, y: view.y};
+  else if (e.button !== 0 || ann.skipped) return;
+  else if (tool === "box") {
+    const edges = hitBox(p);
+    drag = edges ? {kind: "edge", edges, before: clone(ann)} : {kind: "new", from: q, box: [...q, ...q]};
+  } else {
+    const hit = hitPoint(p);
+    if (hit) {
+      active = hit;
+      const s = toScr(ann.points[hit]);
+      drag = {kind: "point", k: hit, off: [s[0] - p[0], s[1] - p[1]], p, before: clone(ann)};
+      refresh();
+    } else if (active) {
+      const [ix, iy] = toImg(...p);
+      if (ix < 0 || iy < 0 || ix > img.naturalWidth || iy > img.naturalHeight) return;
+      edit(() => { ann.points[active] = q; active = firstMissing() ?? active; });
+    }
+  }
+  if (drag) cv.setPointerCapture(e.pointerId);
+  e.preventDefault();
+};
+cv.onpointermove = e => {
+  const p = hover = pos(e);
+  if (!drag) { if (tool === "box") draw(); return; }
+  if (drag.kind === "pan") { view.x = drag.x + p[0] - drag.p[0]; view.y = drag.y + p[1] - drag.p[1]; }
+  else if (drag.kind === "new") {
+    const q = clamp(toImg(...p)), f = drag.from;
+    drag.box = [Math.min(f[0], q[0]), Math.min(f[1], q[1]), Math.max(f[0], q[0]), Math.max(f[1], q[1])];
+  } else if (drag.kind === "edge") {
+    const q = clamp(toImg(...p)), b = ann.box, [xi, yi] = drag.edges;
+    if (xi !== null && (xi ? q[0] > b[0] + 2 : q[0] < b[2] - 2)) b[xi] = q[0];
+    if (yi !== null && (yi === 3 ? q[1] > b[1] + 2 : q[1] < b[3] - 2)) b[yi] = q[1];
+    drag.moved = true;
+  } else if (drag.moved || Math.hypot(p[0] - drag.p[0], p[1] - drag.p[1]) > 2) {
+    drag.moved = true;
+    ann.points[drag.k] = clamp(toImg(p[0] + drag.off[0], p[1] + drag.off[1]));
+  }
+  draw();
+};
+cv.onpointerup = cv.onpointercancel = () => {
+  const d = drag; drag = null;
+  if (!d) return;
+  if (d.kind === "new") {
+    const b = d.box;
+    if ((b[2] - b[0]) * view.s > 8 && (b[3] - b[1]) * view.s > 8) {
+      edit(() => { ann.box = b; tool = "point"; active = firstMissing() ?? active; });
+      zoomBox();
+    } else draw();
+  } else if (d.moved) { history.push(d.before); commit(); }
+};
+cv.onpointerleave = () => { hover = null; draw(); };
+cv.oncontextmenu = e => e.preventDefault();
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); if (!img) return;
+  const [px, py] = pos(e), [x, y] = toImg(px, py);
+  view.s = Math.min(Math.max(view.s * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), .02), 60);
+  view.x = px - x * view.s; view.y = py - y * view.s;
+  draw();
+}, {passive: false});
+
+// ---- keyboard ----
+addEventListener("keydown", e => {
+  if ($("dlg").open || !ann || drag) return;
+  if (e.target === $("cls")) { if (e.key === "Enter" || e.key === "Escape") $("cls").blur(); return; }
+  if (e.target === $("filter")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return undo(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const onControl = e.target.closest?.("button, a, summary");
+  if (onControl && (e.key === "Enter" || e.key === " ")) return;
+  const move = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+  const k = e.key.toLowerCase();
+  if (move) {
+    if (tool !== "point" || !ann.points[active] || !img) return;
+    const n = e.shiftKey ? 10 : 1, p = ann.points[active];
+    edit(() => { ann.points[active] = clamp([p[0] + move[0] * n, p[1] + move[1] * n]); });
+  }
+  else if (k >= "1" && k <= "8") choose(+k);
+  else if (k === " ") { space = true; cv.style.cursor = "grab"; }
+  else if (k === "enter") { if (!e.repeat) advance(); }
+  else if (k === "g") suggestHere();
+  else if (k === "[") open(cur - 1);
+  else if (k === "]") open(cur + 1);
+  else if (k === "b") toggleBox();
+  else if (k === "f") setView("frontal");
+  else if (k === "p") setView("profile");
+  else if (k === "s") toggleSkip();
+  else if (k === "z") zoomBox();
+  else if (k === "0") fit();
+  else if ((k === "delete" || k === "backspace") && ann.points[active] && tool === "point") edit(() => { delete ann.points[active]; });
+  else return;
+  e.preventDefault();
+});
+addEventListener("keyup", e => { if (e.key === " ") { space = false; cv.style.cursor = "crosshair"; } });
+addEventListener("blur", () => { space = false; });
+
+function toggleBox() { tool = tool === "box" && ann.box ? "point" : "box"; refresh(); }
+function toggleSkip() { edit(() => { ann.skipped = !ann.skipped; }); }
+$("boxBtn").onclick = toggleBox;
+$("skipBtn").onclick = toggleSkip;
+$("undoBtn").onclick = undo;
+$("prevBtn").onclick = () => open(cur - 1);
+$("nextBtn").onclick = advance;
+$("zBox").onclick = zoomBox;
+$("zFit").onclick = fit;
+$("filter").onchange = renderProgress;
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+
+function setClass() {
+  if (!ann) return;
+  const v = $("cls").value.trim(), bad = v && !/^[A-Za-z0-9-]+$/.test(v);
+  $("clsHint").hidden = !bad;
+  $("clsHint").textContent = "Use letters, digits and hyphens only. The loader splits the class off at the first underscore.";
+  if (bad || v === ann.cls) return;
+  edit(() => { ann.cls = v; });
+  if (v && !S.classes.includes(v)) { S.classes.push(v); renderClasses(); }
+}
+$("cls").onchange = setClass;
+const renderClasses = () => $("classes").replaceChildren(...S.classes.sort().map(c => new Option(c, c)));
+
+// ---- adding images ----
+async function addFiles(files) {
+  const failed = []; let first = null;
+  for (const [i, f] of [...files].entries()) {
+    $("save").className = ""; $("save").textContent = `Adding ${i + 1} of ${files.length}`;
+    try { first ??= (await api("upload", {name: f.name, body: f})).name; } catch (e) { failed.push(e.message); }
+  }
+  await load(first);
+  if (failed.length) tell("Some files were not added", failed);
+}
+$("addBtn").onclick = $("empty").lastElementChild.onclick = () => $("file").click();
+$("file").onchange = async () => { const f = [...$("file").files]; $("file").value = ""; if (f.length) await addFiles(f); };
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drop"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("drop"); });
+addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("drop"); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+
+// ---- suggestions from a vision model ----
+const asking = new Set();
+let batch = null, consented = false;
+const untouched = () => S.images.filter(im => status(im.ann) === "new" && !asking.has(im.name));
+function consent(n) {
+  return tell("Pre-annotate with Claude", [
+    `${plural(n, "image")} will be sent to Anthropic's API (${S.model}) and billed to your API account. Filenames and class names are not sent.`,
+    "Up to two images from your training set are sent along as examples.",
+    "You check and accept each suggestion before it can be added to the training set."], "Send");
+}
+async function suggest(im) {       // true if applied, false if the image was edited meanwhile
+  const now = () => im === S.images[cur] ? ann : im.ann || blank(im);
+  // The view only counts as the user's choice once there is a box to go with it.
+  const work = a => JSON.stringify([a.box, a.points, a.skipped, a.box && a.view]);
+  const sent = clone(now()), before = work(sent);
+  asking.add(im.name); refresh();
+  try {
+    const r = await api("suggest", {name: im.name, body: JSON.stringify({...sent, view_fixed: !!im.view_guess})});
+    const a = now(), busy = im === S.images[cur] && drag && drag.kind !== "pan";
+    if (busy || !S.images.includes(im) || work(a) !== before) return false;
+    const change = t => Object.assign(t, {box: r.box, view: r.view, points: r.points, suggested: true});
+    if (im === S.images[cur]) {
+      drag = null;
+      edit(() => { change(ann); tool = "point"; active = startPoint(); });
+      zoomBox();
+    } else { im.ann = change(clone(a)); queueSave(im); }
+    return true;
+  } finally { asking.delete(im.name); refresh(); }
+}
+async function suggestHere() {
+  const im = S.images[cur];
+  if (asking.has(im.name) || ann.skipped) return;
+  if (!consented && !await consent(1)) return;
+  consented = true;
+  try { if (!await suggest(im)) tell("Suggestion not used", [`${im.name} was edited while Claude was working, so your version was kept.`]); }
+  catch (e) { tell("No suggestion", [e.message]); }
+}
+async function suggestAll() {
+  if (batch) { batch.stop = true; $("preBtn").disabled = true; return; }
+  const queue = untouched();
+  if (!await consent(queue.length)) return;
+  consented = true;
+  const b = batch = {done: 0, total: queue.length, stop: false}, failed = [];
+  let applied = 0, fatal = "";
+  refresh();
+  const worker = async () => {
+    while (queue.length && !b.stop) {
+      const im = queue.shift();
+      if (status(im.ann) !== "new" || asking.has(im.name)) { b.done++; continue; }
+      try { if (await suggest(im)) applied++; }
+      catch (e) { if (e.fatal) { b.stop = true; fatal = e.message; } else failed.push(`${im.name}: ${e.message}`); }
+      b.done++; renderProgress();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  batch = null; refresh();
+  tell(fatal ? "Pre-annotation stopped" : "Pre-annotation finished", [
+    ...(fatal ? [fatal] : []),
+    `${plural(applied, "image")} ready to review.`,
+    ...failed.slice(0, 10), ...(failed.length > 10 ? [`${failed.length - 10} more had no suggestion.`] : [])]);
+}
+$("sugBtn").onclick = suggestHere;
+$("preBtn").onclick = suggestAll;
+
+// ---- export ----
+function tell(title, lines, ok = null) {
+  const d = $("dlg");
+  d.querySelector("h2").textContent = title;
+  $("dlgBody").replaceChildren(...lines.map(t => Object.assign(document.createElement("p"), {textContent: t})));
+  $("dlgCancel").hidden = !ok; $("dlgOk").textContent = ok || "Close";
+  d.returnValue = "";
+  if (!d.open) d.showModal();
+  return new Promise(res => { d.onclose = () => res(d.returnValue === "ok"); });
+}
+$("dlgOk").onclick = () => $("dlg").close("ok");
+$("dlgCancel").onclick = () => $("dlg").close("");
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+$("exportBtn").onclick = async () => {
+  const n = S.images.filter(i => pending(i.ann)).length;
+  if (!await tell("Add to training set", [
+    `${plural(n, "image")} will be copied to ${S.default_dir} and merged into ${S.pkl}.`,
+    "The current kp_data.pkl is backed up first. Unfinished images are left out."], "Add to training set")) return;
+  if (!await flush()) return tell("Nothing was added", ["Your latest edits could not be saved. Check that annotate.py is still running."]);
+  try {
+    const r = await api("export");
+    await load(S.images[cur]?.name);
+    tell("Training set updated", [
+      [r.added && `${r.added} added`, r.updated && `${r.updated} updated`, r.withdrawn && `${r.withdrawn} withdrawn`].filter(Boolean).join(", ") + `. The training set now has ${plural(r.total, "image")}.`,
+      ...(r.backup ? [`Previous version saved as ${r.backup}.`] : [])]);
+  } catch (e) { tell("Nothing was added", [e.message]); }
+};
+
+// ---- start ----
+async function load(openName) {
+  await flush();
+  if (dirty.size) return;         // keep unsaved work on screen rather than reloading over it
+  try { S = await api("state", {method: "GET"}); }
+  catch (e) { saveError = e.message; return showSave(); }
+  $("list").replaceChildren(); renderClasses();
+  $("empty").hidden = S.images.length > 0;
+  $("zoom").hidden = !S.images.length;
+  if (!S.images.length) {
+    $("empty").children[0].textContent = "No images yet";
+    $("empty").children[1].textContent = `Drop images here, or put them in ${S.images_dir} and reload.`;
+    return refresh();
+  }
+  let i = S.images.findIndex(im => im.name === openName);
+  if (i < 0) i = S.images.findIndex(im => !["done", "skip"].includes(status(im.ann)));
+  open(Math.max(i, 0));
+}
+new ResizeObserver(draw).observe(cv);
+addEventListener("beforeunload", e => { if (dirty.size || saving) { flush(); e.preventDefault(); } });
+load();
+</script>
+</body>
+</html>
